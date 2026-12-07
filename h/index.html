@@ -855,6 +855,20 @@ function evApply(m, pool, months, filtered) {
   m.grossEst = won.some(l => l._grossEst); m.profit = m.gross - m.cost;
   return m;
 }
+// アンケートの設問の版：2026-12 に E2-2（電気の使い方診断）の設問を全社で差し替えた（Q1 気になること→Q2 電気代→Q3 設置状況→Q4 売電年数→Q5 持ち家戸建て）。
+// 同じ訴求に新旧のリードが混ざるときは、変更前のリードの設問・結果パターンに「旧」を付けて別の項目として集計する
+const ANS_NEW_MARK = /毎月の電気代はどのくらいですか|今の設置状況を教えてください/;
+const ansIsNew = ans => Object.keys(ans || {}).some(k => ANS_NEW_MARK.test(k));
+const ansVerKey = k => /^Q\d+[.．]|^結果パターン$/.test(k);
+function ansVersions(leads) {
+  let newN = 0, oldN = 0;
+  leads.forEach(l => { if (ansIsNew(l._ans)) newN++; else if (Object.keys(l._ans || {}).some(k => /^Q\d+[.．]/.test(k))) oldN++; });
+  return { newN, oldN, mixed: newN > 0 && oldN > 0 };
+}
+function ansKeyed(ans, ver) {
+  if (!ver.mixed || ansIsNew(ans)) return ans;
+  const o = {}; Object.entries(ans).forEach(([k, v]) => { o[ansVerKey(k) ? '旧' + k : k] = v; }); return o;
+}
 function renderAna() {
   const F = UI.ana;
   const allMons = [...new Set(D.leads.map(l => l._ym).concat(D.adcost.map(c => c.ym)))].sort();
@@ -965,8 +979,12 @@ function renderAna() {
   // 回答別（訴求を選んだときだけ）
   let ansHtml = '<div class="sub sm">上の「訴求」を1つ選ぶと、アンケートの回答ごとのアポ率・成約率が出ます。</div>';
   if (F.camp) {
-    const qs = {}; valid.forEach(l => Object.entries(l._ans).forEach(([q, a]) => { const o = (qs[q] = qs[q] || {})[a] = (qs[q] || {})[a] || { n: 0, apo: 0, won: 0 }; o.n++; if (l._apo) o.apo++; if (l._won) o.won++; }));
-    ansHtml = Object.entries(qs).map(([q, as]) => `<div style="margin-bottom:14px"><div class="b sm" style="margin-bottom:4px">${esc(q)}</div><table><thead><tr><th>回答</th><th class="num">有効リード</th><th class="num">アポ</th><th class="num">アポ率</th><th class="num">成約</th></tr></thead><tbody>${Object.entries(as).sort((a, b) => b[1].n - a[1].n).map(([a, o]) => `<tr><td>${esc(a)}</td><td class="num">${o.n}</td><td class="num">${o.apo}</td><td class="num b">${pct(o.apo, o.n)}</td><td class="num">${o.won}</td></tr>`).join('')}</tbody></table></div>`).join('') || '<div class="sub sm">回答データがありません</div>';
+    // 設問を変えたLP（2026-12 E2-2 の新設問）は、新しい設問を上に、変更前のリードの設問を「旧」を付けて下に分けて出す
+    const ver = ansVersions(valid);
+    const qs = {}; valid.forEach(l => Object.entries(ansKeyed(l._ans, ver)).forEach(([q, a]) => { const o = (qs[q] = qs[q] || {})[a] = (qs[q] || {})[a] || { n: 0, apo: 0, won: 0 }; o.n++; if (l._apo) o.apo++; if (l._won) o.won++; }));
+    const qRank = q => !ver.mixed ? 0 : ansVerKey(q) ? 0 : /^旧/.test(q) ? 1 : 2; // 混在するときだけ：新しい設問 → 旧設問 → そのほか（架電シートなど）
+    const qOrder = Object.keys(qs).sort((a, b) => qRank(a) - qRank(b));
+    ansHtml = (ver.mixed ? `<div class="note" style="margin-bottom:10px">この訴求は途中で設問が変わっています。新しい設問の回答（${ver.newN}件）を上に、変更前のリードの回答（${ver.oldN}件）を「旧」として下に出しています。</div>` : '') + qOrder.map(q => [q, qs[q]]).map(([q, as]) => `<div style="margin-bottom:14px"><div class="b sm" style="margin-bottom:4px">${esc(q)}</div><table><thead><tr><th>回答</th><th class="num">有効リード</th><th class="num">アポ</th><th class="num">アポ率</th><th class="num">成約</th></tr></thead><tbody>${Object.entries(as).sort((a, b) => b[1].n - a[1].n).map(([a, o]) => `<tr><td>${esc(a)}</td><td class="num">${o.n}</td><td class="num">${o.apo}</td><td class="num b">${pct(o.apo, o.n)}</td><td class="num">${o.won}</td></tr>`).join('')}</tbody></table></div>`).join('') || '<div class="sub sm">回答データがありません</div>';
   }
   const TA = timeAnalysis(L, months, 'ta');
   const CT = callTimeAnalysis(L, 'ct');
