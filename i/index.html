@@ -57,7 +57,7 @@ tr.dup td{background:#262626!important;color:#9a9a9a}tr.dup td b{color:#bbb}tr.d
 .prog thead tr:nth-child(2) th{top:30px}
 .prog td.dl{background:#faf7ff} .prog td.cl{background:#f6f9ff} .prog td.dl.first,.prog th.dl.first{border-left:3px solid var(--pur)} .prog td.cl.first,.prog th.cl.first{border-left:3px solid var(--pri)}
 .dst{display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px;font-weight:700;background:var(--graybg);color:#444}
-.dst.商談前,.dst.WEB商談{background:var(--pri2);color:var(--pri)} .dst.WEB商談留守,.dst.訪問前キャンセル{background:var(--yelbg);color:var(--yel)} .dst.クロージング,.dst.再訪,.dst.クロージング留守{background:var(--purbg);color:var(--pur)} .dst.成約{background:var(--grnbg);color:var(--grn)} .dst.失注{background:var(--graybg);color:#444} .dst.ツブレ{background:var(--yelbg);color:var(--yel)} .dst.検討中,.dst.現調・見積中{background:var(--purbg);color:var(--pur)}
+.dst.商談前,.dst.訪問商談,.dst.WEB商談{background:var(--pri2);color:var(--pri)} .dst.WEB商談留守,.dst.訪問前キャンセル{background:var(--yelbg);color:var(--yel)} .dst.クロージング,.dst.再訪,.dst.クロージング留守{background:var(--purbg);color:var(--pur)} .dst.成約{background:var(--grnbg);color:var(--grn)} .dst.失注{background:var(--graybg);color:#444} .dst.ツブレ{background:var(--yelbg);color:var(--yel)} .dst.検討中,.dst.商談後見込み50％以上,.dst.商談後見込み50％以下,.dst.成約（契約前）,.dst.現調・見積中{background:var(--purbg);color:var(--pur)}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden} .seg button{border:0;background:#fff;padding:6px 12px;font:inherit;cursor:pointer;color:var(--sub)} .seg button.on{background:var(--pri);color:#fff}
 .tag{font-size:11px;padding:0 6px;border-radius:4px;background:var(--graybg);color:var(--sub)}
 .tag.live{background:var(--grnbg);color:var(--grn);font-weight:700} .tag.stop{background:var(--graybg);color:var(--gray)}
@@ -433,7 +433,9 @@ const dealOf = l => l['商談ステータス'] || (DM().PRE && !l._apo && ['未�
 // 行の色：重複＝黒塗り、失注・NG・ツブレ・断り・対象外＝グレーアウト
 // 進捗表の最新の商談結果（商談再訪結果があればそちら）
 const lastRes = l => String(l['進捗_再訪結果'] || l['進捗_商談結果'] || '');
-const isLost = l => ['失注', '断り', '対象外'].includes(l['ステータス']) || [DM().LOST, DM().CANCEL].includes(l['商談ステータス']) || /NG|失注|ツブレ/i.test(String(lastRes(l)));
+const isLost = l => ['失注', '断り', '対象外'].includes(l['ステータス']) || l['商談ステータス'] === DM().LOST || (l['商談ステータス'] === DM().CANCEL && !l['次回架電予定']) /* 訪問前キャンセルはグレー。キャンセル後に次回架電予定を入れたら（＝追客を再開したら）グレーを外す。2026-12-10 斎藤さん指示 */ || /NG|失注|ツブレ/i.test(String(lastRes(l)));
+// 最終結果の表示：アポ後は商談ステータス（架電の結果「アポ/商談前」のままだと失注しても商談前に見えるため。2026-12-10）
+const lastTxt = (l, sep) => { const d = l['商談ステータス'], v = String(l['最終架電結果'] || ''); return d && v.indexOf('アポ/') === 0 ? lab(d) : sep ? v.replace('/', sep) : v.replace(/^[^/]*\//, ''); };
 const rowCls = l => l['ステータス'] === '重複' ? 'dup' : isLost(l) ? 'lost' : '';
 // スマホ用：1リード＝1枚のカード。右の📞で発信（同時に詳細も開くので、通話後すぐ結果を記録できる）
 function mCards(list, why) {
@@ -465,7 +467,7 @@ function leadRows(list, cols) {
     tel: ['電話番号', l => esc(l['電話番号'])],
     st: ['ステータス', l => stBadge(l['ステータス'])],
     cnt: ['架電', l => num(l['架電回数']) || ''],
-    last: ['最終結果', l => `<span class="sm" title="${esc(String(l['最終架電結果']))}">${esc(String(l['最終架電結果']).replace(/^[^/]*\//, ''))}</span>`],
+    last: ['最終結果', l => `<span class="sm" title="${esc(String(l['最終架電結果']))}">${esc(lastTxt(l))}</span>`],
     lastAt: ['最終架電', l => md(String(l['最終架電日時']))],
     hist: ['架電履歴', l => l._hist.length ? `<div class="hist">${l._hist.map(g => `<div title="${esc(g[3] || '')}">${md(String(g[0]))} ${esc(g[5] || g[4])}</div>`).join('')}</div>` : ''],
     memo: ['備考メモ', l => `<div class="memoCell" data-memo="${l['リードID']}" title="クリックして入力">${l['メモ'] ? esc(l['メモ']) : '<span class="sub">＋ 入力</span>'}</div>`],
@@ -515,7 +517,7 @@ function progRows(list, showCamp) {
   ]);
   const callc = [
     ['架電', l => num(l['架電回数']) || ''],
-    ['最終結果', l => `<span class="sm">${esc(String(l['最終架電結果']).replace('/', '・'))}</span>`],
+    ['最終結果', l => `<span class="sm">${esc(lastTxt(l, '・'))}</span>`],
     ['最終架電日時', l => md(String(l['最終架電日時']))],
     ['架電担当', l => esc(l['担当者'])],
     ['アポ取得日', l => l._apo ? `<b>${md(String(l['アポ獲得日'] || ''))}</b>` : ''],
@@ -1245,6 +1247,7 @@ function drawLead(l, logs) {
         <label>メモ</label><textarea id="cMemo" placeholder="話した内容・不在時の状況など"></textarea>
       </div>
       <p><button class="btn pri" id="cSave">架電結果を保存</button></p>
+      <div class="sub sm" style="border-top:1px dashed var(--line);padding-top:8px">架電せずに次回架電予定だけ入れる・変える（架電回数に数えません）<br><input type="datetime-local" id="nOnly" value="${dtl(l['次回架電予定'])}"> <button class="btn sm" id="nSave">予定だけ保存</button></div>
     </div>
 
     <div class="sec" ${inSec ? '' : 'style="opacity:.75"'}><h3>商談 ${inSec ? '' : '<span class="sub sm">（アポ獲得後に入力）</span>'}</h3>
@@ -1304,6 +1307,7 @@ function drawLead(l, logs) {
     try { localStorage.setItem('caller' + NS, $('#cCaller').value); } catch (e) {}
     saveAnd('api_logCall', l, { result: DR.result, caller: $('#cCaller').value, at: $('#cAt').value.replace('T', ' '), next: $('#cNext').value.replace('T', ' '), apoAt: $('#cApo').value.replace('T', ' '), apoType: $('#cApoType').value, memo: $('#cMemo').value }, '架電結果を保存しました');
   };
+  $('#nSave').onclick = () => saveAnd('api_updateLead', l, { next: $('#nOnly').value.replace('T', ' ') }, $('#nOnly').value ? '次回架電予定を保存しました' : '次回架電予定を消しました');
   $('#dSave').onclick = () => {
     if (VISIT && num($('#dSales').value) && $('#dDeal').value !== '成約') return toast(WL() + '金額を入れるときは、商談ステータスを「' + WL() + '」にしてください');
     if (VISIT && $('#dDeal').value === '成約' && !num($('#dSales').value)) return toast(WL() + 'の場合は' + WL() + '金額を入力してください');
