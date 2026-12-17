@@ -353,7 +353,7 @@ function prep() {
     l._conn = l['接続済'] === true || l['接続済'] === 'TRUE' || l['接続済'] === 'true';
     if (l._conn) { const g = (callsBy[l['リードID']] || []).find(g => g[4] === 'アポ' || g[4] === '断り' || CONN_.has(g[4] + '/' + g[5])); l._connAt = String((g && g[0]) || l['アポ獲得日'] || l['初回架電日時'] || l['最終架電日時'] || l['受信日時']); }
     const DF = D.dealRule && D.dealRule.dateField; // 商談日の列がある会社は「商談日が入っている＝商談あり」（商談結果がツブレでも数える）
-    l._dealDone = DF ? !!l[DF] : ((D.dealRule && D.dealRule.count) || dealMid().concat([DM().WON, DM().LOST])).includes(l['商談ステータス']) && !(LN && l['商談ステータス'] === DM().LOST && !stageBy[l['リードID']] && !LN.includes(l['商談ステータス']));
+    l._dealDone = DF ? (progDeal(l, DF) || (l._apo && progFirstNG(l))) : ((D.dealRule && D.dealRule.count) || dealMid().concat([DM().WON, DM().LOST])).includes(l['商談ステータス']) && !(LN && l['商談ステータス'] === DM().LOST && !stageBy[l['リードID']] && !LN.includes(l['商談ステータス']));
     l._dealMon = String((DF ? l[DF] : '') || l['商談実施日'] || l['アポ日時'] || l['アポ獲得日'] || '').slice(0, 7);
     l._won = l['ステータス'] === '成約' || l['商談ステータス'] === '成約';
     l._sales = l._won ? num(l['売上']) : 0;
@@ -431,6 +431,12 @@ const dealOf = l => l['商談ステータス'] || (DM().PRE && !l._apo && ['未�
 // 行の色：重複＝黒塗り、失注・NG・ツブレ・断り・対象外＝グレーアウト
 // 進捗表の最新の商談結果（商談再訪結果があればそちら）
 const lastRes = l => String(l['進捗_再訪結果'] || l['進捗_商談結果'] || '');
+// 進捗表を使う会社（アームズ）の「商談あり」：商談日（M列）が入っている／商談結果（O・Q列）がある／訪問結果がNG・ツブレでなく商談ステータスが成約・失注・検討中など。先方シートは商談日が空のまま結果だけ書くことがあるため（2026-12-17 斎藤さん指示）
+// 訪問結果と調査結果（L列）をまとめて見る。調査結果がNG・ツブレでも初訪NG・ツブレに入れる（2026-12-17 斎藤さん指示）
+const visitTxt = l => [l['進捗_訪問結果'], l['進捗_調査結果']].map(v => String(v || '').trim()).join(' ');
+// 初訪NG（訪問結果・調査結果がNG）も商談したうえで1回目でNGなので「商談」に数える（2026-12-17 斎藤さん指示）。ツブレは訪問していないので数えない
+const progFirstNG = l => /NG/i.test(visitTxt(l)) && !/ツブレ/.test(visitTxt(l));
+const progDeal = (l, DF) => !!l[DF] || !!lastRes(l) || (!/NG|ツブレ/i.test(visitTxt(l)) && [DM().WON, DM().LOST, DM().SURVEY, DM().CONSIDER].includes(l['商談ステータス']));
 const isLost = l => ['失注', '断り', '対象外'].includes(l['ステータス']) || [DM().LOST, DM().CANCEL].includes(l['商談ステータス']) || /NG|失注|ツブレ/i.test(String(lastRes(l)));
 const rowCls = l => l['ステータス'] === '重複' ? 'dup' : isLost(l) ? 'lost' : '';
 // スマホ用：1リード＝1枚のカード。右の📞で発信（同時に詳細も開くので、通話後すぐ結果を記録できる）
@@ -583,7 +589,7 @@ function renderList() {
   const TREE = statusTree(), node = TREE.find(n => n.k === F.st);
   if (F.st && !node) F.st = '';
   // 階層で「商談」以下（成約・失注・検討）を選んだときは、架電の列の代わりに進捗表の初訪〜商談の列を出す
-  const DCOLS = D.dealRule && D.dealRule.dateField && ['deal', 'won', 'lost', 'cons'].includes(F.st);
+  const DCOLS = D.dealRule && D.dealRule.dateField && ['deal', 'won', 'lost', 'cons', 'fng'].includes(F.st);
   let list = base.filter(l => (!node || node.f(l)) && (!F.apoOnly || l._apo));
   const k = UI.sort.k, d = UI.sort.d;
   list.sort((a, b) => String(a[k] || '').localeCompare(String(b[k] || '')) * d);
@@ -669,9 +675,9 @@ function statusTree() {
   const val = l => l._apo || !isInvalid(l), dec = l => val(l) && !l._apo && l['ステータス'] === '断り', fol = l => val(l) && !l._apo && !dec(l), // 有効 → 否決（断り）／追客中／アポ
     ap = l => l._apo, mikR = l => /見込/.test(String(l['最終架電結果'] || '')), mik = l => fol(l) && mikR(l);
   if (DF) {
-    // 進捗表を使う会社：商談＝進捗表M列（商談日）あり／初訪NG＝商談日なし・訪問結果NGかツブレ／商談前＝それ以外で進捗表にあるアポ／進捗表なし＝架電シートでアポだが進捗表にまだない
+    // 進捗表を使う会社：商談＝progDeal（商談日か商談結果がある、または商談ステータスが成約・失注・検討中など）／ツブレ＝商談なしで訪問結果がツブレ（訪問していない）か商談ステータスがツブレ／初訪NG＝商談なしで訪問結果NG（訪問したがNG）／商談前＝それ以外で進捗表にあるアポ／進捗表なし＝架電シートでアポだが進捗表にまだない（2026-12-17 ツブレと初訪NGを分けた。斎藤さん指示）
     const vr = l => String(l['進捗_訪問結果'] || '').trim();
-    const dl = l => ap(l) && !!l[DF], fng = l => ap(l) && !l[DF] && /NG|ツブレ/i.test(vr(l)), pre = l => ap(l) && !l[DF] && !!vr(l) && !fng(l), nop = l => ap(l) && !l[DF] && !vr(l);
+    const dl = l => ap(l) && progDeal(l, DF), tsu = l => ap(l) && !dl(l) && (/ツブレ/.test(visitTxt(l)) || (!/NG/i.test(visitTxt(l)) && l['商談ステータス'] === DM().CANCEL)), fng = l => ap(l) && !dl(l) && !tsu(l) && progFirstNG(l), pre = l => ap(l) && !dl(l) && !tsu(l) && !fng(l); // 進捗表にまだ載っていないアポも商談前に含める（2026-12-17 斎藤さん指示で「進捗表なし」を廃止）
     // 進捗表の結果（再訪結果を優先）か、商談ステータス（架電シート）のどちらかで成約・失注なら、そちらに入れる
     const res = l => { const s = lastRes(l), d = l['商談ステータス']; return /契約|成約/.test(s) || d === '成約' ? '成約' : /NG|失注|キャンセル|ツブレ/i.test(s) || d === '失注' || d === 'ツブレ' ? '失注' : '検討'; };
     return [
@@ -686,14 +692,14 @@ function statusTree() {
       { k: 'c12lo', t: '12回未満架電', d: 3, f: l => fol(l) && num(l['架電回数']) < 12 },
       { k: 'c12hi', t: '12回以上架電', d: 3, f: l => fol(l) && num(l['架電回数']) >= 12 },
       { k: 'apo', t: 'アポ', d: 2, f: ap },
-      { k: 'fng', t: '初訪NG', d: 3, f: fng },
+      { k: 'tsu', t: 'ツブレ', d: 3, f: tsu },
       { k: 'pre', t: '商談前', d: 3, f: pre },
-      { k: 'nop', t: '進捗表なし', d: 3, f: nop },
-      { k: 'deal', t: '商談', d: 3, f: dl },
+      { k: 'deal', t: '商談', d: 3, f: l => dl(l) || fng(l) }, // 初訪NGは商談の中（商談して1回目でNG）
+      { k: 'fng', t: '初訪NG', d: 4, f: fng },
       { k: 'won', t: '成約', d: 4, f: l => dl(l) && res(l) === '成約' },
       { k: 'lost', t: '失注', d: 4, f: l => dl(l) && res(l) === '失注' },
       { k: 'cons', t: '検討', d: 4, f: l => dl(l) && res(l) === '検討' },
-    ].filter(n => n.k !== 'nop' || (D.leads || []).some(nop));
+    ];
   }
   const dl = l => ap(l) && !visitNG(l), cons = l => dl(l) && dealRes(l) === '検討';
   return [
