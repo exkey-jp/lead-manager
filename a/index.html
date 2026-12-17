@@ -681,7 +681,7 @@ function statusTree() {
   if (DF) {
     // 進捗表を使う会社：商談＝progDeal（商談日か商談結果がある、または商談ステータスが成約・失注・検討中など）／ツブレ＝商談なしで訪問結果がツブレ（訪問していない）か商談ステータスがツブレ／初訪NG＝商談なしで訪問結果NG（訪問したがNG）／商談前＝それ以外で進捗表にあるアポ／進捗表なし＝架電シートでアポだが進捗表にまだない（2026-12-17 ツブレと初訪NGを分けた。斎藤さん指示）
     const vr = l => String(l['進捗_訪問結果'] || '').trim();
-    const dl = l => ap(l) && progDeal(l, DF), tsu = l => ap(l) && !dl(l) && (/ツブレ/.test(visitTxt(l)) || (!/NG/i.test(visitTxt(l)) && l['商談ステータス'] === DM().CANCEL)), fng = l => ap(l) && !dl(l) && !tsu(l) && progFirstNG(l), pre = l => ap(l) && !dl(l) && !tsu(l) && !fng(l) && !!vr(l), nop = l => ap(l) && !dl(l) && !tsu(l) && !fng(l) && !vr(l);
+    const dl = l => ap(l) && progDeal(l, DF), tsu = l => ap(l) && !dl(l) && (/ツブレ/.test(visitTxt(l)) || (!/NG/i.test(visitTxt(l)) && l['商談ステータス'] === DM().CANCEL)), fng = l => ap(l) && !dl(l) && !tsu(l) && progFirstNG(l), pre = l => ap(l) && !dl(l) && !tsu(l) && !fng(l); // 進捗表にまだ載っていないアポも商談前に含める（2026-12-17 斎藤さん指示で「進捗表なし」を廃止）
     // 進捗表の結果（再訪結果を優先）か、商談ステータス（架電シート）のどちらかで成約・失注なら、そちらに入れる
     const res = l => { const s = lastRes(l), d = l['商談ステータス']; return /契約|成約/.test(s) || d === '成約' ? '成約' : /NG|失注|キャンセル|ツブレ/i.test(s) || d === '失注' || d === 'ツブレ' ? '失注' : '検討'; };
     return [
@@ -698,13 +698,12 @@ function statusTree() {
       { k: 'apo', t: 'アポ', d: 2, f: ap },
       { k: 'tsu', t: 'ツブレ', d: 3, f: tsu },
       { k: 'pre', t: '商談前', d: 3, f: pre },
-      { k: 'nop', t: '進捗表なし', d: 3, f: nop },
       { k: 'deal', t: '商談', d: 3, f: l => dl(l) || fng(l) }, // 初訪NGは商談の中（商談して1回目でNG）
       { k: 'fng', t: '初訪NG', d: 4, f: fng },
       { k: 'won', t: WL(), d: 4, f: l => dl(l) && res(l) === '成約' },
       { k: 'lost', t: '失注', d: 4, f: l => dl(l) && res(l) === '失注' },
       { k: 'cons', t: '検討', d: 4, f: l => dl(l) && res(l) === '検討' },
-    ].filter(n => n.k !== 'nop' || (D.leads || []).some(nop));
+    ];
   }
   const dl = l => ap(l) && !visitNG(l), cons = l => dl(l) && dealRes(l) === '検討';
   return [
