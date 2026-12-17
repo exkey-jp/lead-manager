@@ -435,8 +435,10 @@ const lastRes = l => String(l['進捗_再訪結果'] || l['進捗_商談結果']
 // 訪問結果と調査結果（L列）をまとめて見る。調査結果がNG・ツブレでも初訪NG・ツブレに入れる（2026-12-17 斎藤さん指示）
 const visitTxt = l => [l['進捗_訪問結果'], l['進捗_調査結果']].map(v => String(v || '').trim()).join(' ');
 // 初訪NG（訪問結果・調査結果がNG）も商談したうえで1回目でNGなので「商談」に数える（2026-12-17 斎藤さん指示）。ツブレは訪問していないので数えない
-const progFirstNG = l => /NG/i.test(visitTxt(l)) && !/ツブレ/.test(visitTxt(l));
-const progDeal = (l, DF) => !!l[DF] || !!lastRes(l) || (!/NG|ツブレ/i.test(visitTxt(l)) && [DM().WON, DM().LOST, DM().SURVEY, DM().CONSIDER].includes(l['商談ステータス']));
+// ただし調査設定まで進んでから調査結果がNGになったものは初訪NGではなく失注（2026-12-17 斎藤さん指示）。初訪NGは訪問結果（I列）がNGのものだけ
+const survNG = l => /NG/i.test(String(l['進捗_調査結果'] || ''));
+const progFirstNG = l => /NG/i.test(String(l['進捗_訪問結果'] || '')) && !/ツブレ/.test(visitTxt(l));
+const progDeal = (l, DF) => !!l[DF] || !!lastRes(l) || (survNG(l) && !/NG|ツブレ/i.test(String(l['進捗_訪問結果'] || ''))) || (!/NG|ツブレ/i.test(visitTxt(l)) && [DM().WON, DM().LOST, DM().SURVEY, DM().CONSIDER].includes(l['商談ステータス']));
 const isLost = l => ['失注', '断り', '対象外'].includes(l['ステータス']) || [DM().LOST, DM().CANCEL].includes(l['商談ステータス']) || /NG|失注|ツブレ/i.test(String(lastRes(l)));
 const rowCls = l => l['ステータス'] === '重複' ? 'dup' : isLost(l) ? 'lost' : '';
 // スマホ用：1リード＝1枚のカード。右の📞で発信（同時に詳細も開くので、通話後すぐ結果を記録できる）
@@ -679,7 +681,7 @@ function statusTree() {
     const vr = l => String(l['進捗_訪問結果'] || '').trim();
     const dl = l => ap(l) && progDeal(l, DF), tsu = l => ap(l) && !dl(l) && (/ツブレ/.test(visitTxt(l)) || (!/NG/i.test(visitTxt(l)) && l['商談ステータス'] === DM().CANCEL)), fng = l => ap(l) && !dl(l) && !tsu(l) && progFirstNG(l), pre = l => ap(l) && !dl(l) && !tsu(l) && !fng(l); // 進捗表にまだ載っていないアポも商談前に含める（2026-12-17 斎藤さん指示で「進捗表なし」を廃止）
     // 進捗表の結果（再訪結果を優先）か、商談ステータス（架電シート）のどちらかで成約・失注なら、そちらに入れる
-    const res = l => { const s = lastRes(l), d = l['商談ステータス']; return /契約|成約/.test(s) || d === '成約' ? '成約' : /NG|失注|キャンセル|ツブレ/i.test(s) || d === '失注' || d === 'ツブレ' ? '失注' : '検討'; };
+    const res = l => { const s = lastRes(l), d = l['商談ステータス']; return /契約|成約/.test(s) || d === '成約' ? '成約' : /NG|失注|キャンセル|ツブレ/i.test(s) || d === '失注' || d === 'ツブレ' || survNG(l) ? '失注' : '検討'; };
     return [
       { k: 'all', t: '全て', d: 0, f: l => true },
       { k: 'inv', t: '無効', d: 1, f: l => !val(l) },
