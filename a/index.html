@@ -434,7 +434,9 @@ const dealOf = l => l['商談ステータス'] || (DM().PRE && !l._apo && ['未�
 // 進捗表の最新の商談結果（商談再訪結果があればそちら）
 const lastRes = l => String(l['進捗_再訪結果'] || l['進捗_商談結果'] || '');
 // 進捗表を使う会社（アームズ）の「商談あり」：商談日（M列）が入っている／商談結果（O・Q列）がある／訪問結果がNG・ツブレでなく商談ステータスが成約・失注・検討中など。先方シートは商談日が空のまま結果だけ書くことがあるため（2026-12-17 斎藤さん指示）
-const progDeal = (l, DF) => !!l[DF] || !!lastRes(l) || (!/NG|ツブレ/i.test(String(l['進捗_訪問結果'] || '')) && [DM().WON, DM().LOST, DM().SURVEY, DM().CONSIDER].includes(l['商談ステータス']));
+// 訪問結果と調査結果（L列）をまとめて見る。調査結果がNG・ツブレでも初訪NG・ツブレに入れる（2026-12-17 斎藤さん指示）
+const visitTxt = l => [l['進捗_訪問結果'], l['進捗_調査結果']].map(v => String(v || '').trim()).join(' ');
+const progDeal = (l, DF) => !!l[DF] || !!lastRes(l) || (!/NG|ツブレ/i.test(visitTxt(l)) && [DM().WON, DM().LOST, DM().SURVEY, DM().CONSIDER].includes(l['商談ステータス']));
 const isLost = l => ['失注', '断り', '対象外'].includes(l['ステータス']) || l['商談ステータス'] === DM().LOST || (l['商談ステータス'] === DM().CANCEL && !l['次回架電予定']) /* 訪問前キャンセルはグレー。キャンセル後に次回架電予定を入れたら（＝追客を再開したら）グレーを外す。2026-12-10 斎藤さん指示 */ || /NG|失注|ツブレ/i.test(String(lastRes(l)));
 // 最終結果の表示：アポ後は商談ステータス（架電の結果「アポ/商談前」のままだと失注しても商談前に見えるため。2026-12-10）
 const lastTxt = (l, sep) => { const d = l['商談ステータス'], v = String(l['最終架電結果'] || ''); return d && v.indexOf('アポ/') === 0 ? lab(d) : sep ? v.replace('/', sep) : v.replace(/^[^/]*\//, ''); };
@@ -677,7 +679,7 @@ function statusTree() {
   if (DF) {
     // 進捗表を使う会社：商談＝progDeal（商談日か商談結果がある、または商談ステータスが成約・失注・検討中など）／ツブレ＝商談なしで訪問結果がツブレ（訪問していない）か商談ステータスがツブレ／初訪NG＝商談なしで訪問結果NG（訪問したがNG）／商談前＝それ以外で進捗表にあるアポ／進捗表なし＝架電シートでアポだが進捗表にまだない（2026-12-17 ツブレと初訪NGを分けた。斎藤さん指示）
     const vr = l => String(l['進捗_訪問結果'] || '').trim();
-    const dl = l => ap(l) && progDeal(l, DF), tsu = l => ap(l) && !dl(l) && (/ツブレ/.test(vr(l)) || (!/NG/i.test(vr(l)) && l['商談ステータス'] === DM().CANCEL)), fng = l => ap(l) && !dl(l) && !tsu(l) && /NG/i.test(vr(l)), pre = l => ap(l) && !dl(l) && !tsu(l) && !fng(l) && !!vr(l), nop = l => ap(l) && !dl(l) && !tsu(l) && !fng(l) && !vr(l);
+    const dl = l => ap(l) && progDeal(l, DF), tsu = l => ap(l) && !dl(l) && (/ツブレ/.test(visitTxt(l)) || (!/NG/i.test(visitTxt(l)) && l['商談ステータス'] === DM().CANCEL)), fng = l => ap(l) && !dl(l) && !tsu(l) && /NG/i.test(visitTxt(l)), pre = l => ap(l) && !dl(l) && !tsu(l) && !fng(l) && !!vr(l), nop = l => ap(l) && !dl(l) && !tsu(l) && !fng(l) && !vr(l);
     // 進捗表の結果（再訪結果を優先）か、商談ステータス（架電シート）のどちらかで成約・失注なら、そちらに入れる
     const res = l => { const s = lastRes(l), d = l['商談ステータス']; return /契約|成約/.test(s) || d === '成約' ? '成約' : /NG|失注|キャンセル|ツブレ/i.test(s) || d === '失注' || d === 'ツブレ' ? '失注' : '検討'; };
     return [
