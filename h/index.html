@@ -319,6 +319,14 @@ async function load(sync) {
 }
 // テスト送信（氏名に「テスト」「test」、または 080-0000-0000・000… のようなダミー電話番号）は、集計にも一覧にも入れない
 const isTestLead = l => { const nm = String(l['氏名'] || ''), tel = String(l['電話番号'] || '').replace(/\D/g, ''); return /テスト|test/i.test(nm) || /^0\d{2}0{8}$/.test(tel) || /^0{10,}$/.test(tel); };
+// 同じ人（電話番号の数字か、空白を除いた氏名が同じ）のリードがほかにあるか
+let twinMap_ = null;
+function hasTwin_(l) {
+  const tel = s => String(s || '').replace(/\D/g, ''), nm = s => String(s || '').replace(/[\s\u3000]/g, '');
+  if (!twinMap_ || twinMap_.src !== D.leads) { const m = {}; D.leads.forEach(x => { [tel(x['電話番号']) && 't' + tel(x['電話番号']), nm(x['氏名']) && 'n' + nm(x['氏名'])].filter(Boolean).forEach(k => { m[k] = (m[k] || 0) + 1; }); }); twinMap_ = { src: D.leads, m }; }
+  const t = tel(l['電話番号']), n = nm(l['氏名']);
+  return (t && twinMap_.m['t' + t] > 1) || (n && twinMap_.m['n' + n] > 1);
+}
 function prep() {
   D.leads = D.leads.filter(l => !isTestLead(l));
   const S = D.settings;
@@ -367,6 +375,9 @@ function prep() {
     l._notHouse = l['戸建て以外'] === '○' || (l['戸建て以外'] === undefined && !!hk && String(l._ans[hk]).trim() !== 'はい');
     l._areaOut = l['エリア外'] === '○';
     l._valid = !l._notHouse && !l._areaOut && (D.validRule.exclude || []).indexOf(l['ステータス']) < 0;
+    // 先方がシートで手入力した「重複」（重複元ID＝手動）で、こちらのデータに同じ電話番号・同じ氏名のリードが1件もないものは、
+    // ステータスは「重複」のまま有効リードには数える（先方側の別リストとの重複で、広告の成果としては有効なため。2026-12-21）
+    if (!l._valid && l['ステータス'] === '重複' && l['重複元ID'] === '手動' && !l._notHouse && !l._areaOut && !hasTwin_(l)) l._valid = true;
     // 何回目の架電でアポが取れたか
     const cs = callsBy[l['リードID']] || [];
     l._hist = cs; // 架電履歴（古い順・積み上げ）
