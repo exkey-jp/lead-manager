@@ -299,10 +299,14 @@ const CAMP = name => (D.campaigns.find(c => c['訴求'] === name) || {});
 const campName = name => CAMP(name)['表示名'] || name;
 
 // ====================== 読み込み・前処理 ======================
-async function load(sync) {
+async function load(sync, auto) {
   if (window.HUB_MODE) return hubLoad(sync); // 社内の案件一括管理（hub/hub_ui.js）
   if (STATIC && !TK.get()) { showLogin(); return; }
-  try { D = await call('api_bootstrap', !!sync); } catch (e) {
+  try {
+    const d = await call('api_bootstrap', !!sync);
+    if (auto && (UI.sel || typing())) return; // 自動の最新化の途中で詳細を開いた・入力を始めたときは、次の回にまわす
+    D = d;
+  } catch (e) {
     if (STATIC && !TK.get()) return; // ログイン画面に戻った
     if (!D) $('#loading').innerHTML = `<div style="text-align:center"><b>読み込めませんでした</b><br><span class="sm">${esc(e.message || e)}</span><br><button class="btn" onclick="location.reload()" style="margin-top:10px">再読み込み</button></div>`;
     return;
@@ -1338,8 +1342,20 @@ document.addEventListener('click', e => {
 $('#mask').onclick = closeLead;
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeLead(); });
 $('#reload').onclick = () => { $('#reload').disabled = true; load(true).finally(() => $('#reload').disabled = false); };
-// 5分ごとに最新化（ドロワーを開いていない時だけ）
-if (!window.HUB_MODE) setInterval(() => { if (!UI.sel && document.visibilityState === 'visible') load(false); }, 5 * 60e3);
+// 自動の最新化。間隔（分）は会社ごと（tools/build.sh の page の3つ目。指定なしは5分）。リードの詳細を開いている間・入力中・別タブの間は動かさない
+const REFRESH_MIN = Number('1') || 5;
+let lastAuto = Date.now(), autoBusy = false;
+let lastKey = 0; document.addEventListener('input', () => { lastKey = Date.now(); });
+const typing = () => !!document.querySelector('textarea.memoEdit') || Date.now() - lastKey < 15e3 || (UI.page === 'set' && /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '')); // メモの編集中・入力から15秒以内・設定画面の入力中
+async function autoLoad() {
+  if (autoBusy || UI.sel || document.visibilityState !== 'visible' || typing()) return;
+  autoBusy = true; lastAuto = Date.now();
+  try { await load(false, true); } finally { autoBusy = false; }
+}
+if (!window.HUB_MODE) {
+  setInterval(autoLoad, REFRESH_MIN * 60e3);
+  document.addEventListener('visibilitychange', () => { if (Date.now() - lastAuto >= REFRESH_MIN * 60e3) autoLoad(); }); // 別のタブから戻ったとき
+}
 if (!window.HUB_MODE) load(false); // 開いたときは取込を待たない（取込は5分ごとの自動処理と「最新に更新」で行う）。社内の案件一括管理は hub_ui.js が読み込む
 </script>
 </body>
