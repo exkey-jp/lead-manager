@@ -1106,7 +1106,7 @@ function renderSet() {
   $('#p-set').innerHTML = `
   ${admin ? '' : '<div class="hint">設定の変更は管理者のみです（表示のみ）。</div>'}
   <h2>広告費（月 × 訴求）</h2>${D.adcostAt ? `<div class="hint">QuanteeADから1日3回（7:30・12:30・17:30）自動で取り込んでいます。最新の取込：${esc(D.adcostAt)}。その後に使った分はまだ入っていません。</div>` : ''}
-  <div class="note">税抜・手数料込みなど、クライアントの実質負担額で入力してください。分析の CPL・アポ単価・${WL()}単価・ROAS・粗利−広告費 に使います。</div>
+  <div class="note">成果分析で使う広告費です。CPL・アポ単価・${WL()}単価・ROAS・粗利−広告費 に使います。</div>
   <div class="tblwrap"><table><thead><tr><th>訴求</th>${mons.map(m => `<th class="num">${m}</th>`).join('')}</tr></thead><tbody>
   ${camps.map(c => `<tr><td>${esc(c['表示名'] || c['訴求'])}</td>${mons.map(m => `<td class="num"><input class="costin" ${dis} data-ym="${m}" data-camp="${esc(c['訴求'])}" value="${cv(m, c['訴求'])}" inputmode="numeric"></td>`).join('')}</tr>`).join('')}
   </tbody></table></div>
