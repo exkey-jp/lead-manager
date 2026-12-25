@@ -430,6 +430,23 @@ function render() {
   if (UI.page === 'set') renderSet();
 }
 
+// 担当者名の字の違い（﨑/崎・髙/高・𠮷/吉、空白）をそろえた、まとめるためのキー
+const staffKey = s => String(s || '').replace(/[\s\u3000]/g, '').replace(/﨑/g, '崎').replace(/髙/g, '高').replace(/𠮷/gu, '吉');
+// 架電者ごとの 架電数・対応リード・アポ（お客様の数）
+function callerStats(L, logs) {
+  const lead = {}; L.forEach(l => { lead[l['リードID']] = l; });
+  const by = {}, last = {};
+  logs.forEach(g => {
+    if (g[2] !== '架電' || !lead[g[1]]) return;
+    const k = staffKey(g[3]) || '不明', o = by[k] = by[k] || { calls: 0, leads: new Set(), apo: 0, names: {} };
+    const nm = String(g[3] || '').trim() || '不明';
+    o.calls++; o.leads.add(g[1]); o.names[nm] = (o.names[nm] || 0) + 1;
+    if (g[4] === 'アポ' && lead[g[1]]._apo && (!last[g[1]] || String(g[0]) >= last[g[1]].at)) last[g[1]] = { at: String(g[0]), k };
+  });
+  Object.values(last).forEach(x => by[x.k].apo++);
+  Object.values(by).forEach(o => { o.name = Object.entries(o.names).sort((a, b) => b[1] - a[1])[0][0]; });
+  return by;
+}
 function stBadge(s) { return `<span class="st st-${esc(s)}">${esc(lab(s))}</span>`; }
 
 // 商談ステータスの名前は会社ごと（サーバーの DEAL を dealMap で受け取る。例：WEB商談・クロージング・再訪…）
@@ -990,11 +1007,10 @@ function renderAna() {
   const prods = tally(L.filter(l => l._won).map(l => l['商材'] || '未入力'));
   const bars = (arr, cls = '', tot) => { tot = tot || arr.reduce((s, x) => s + x[1], 0); const mx = Math.max(1, ...arr.map(x => x[1])); return arr.length ? arr.map(([k, v]) => `<div class="bar ${cls}"><div class="lb" title="${esc(k)}">${esc(k)}</div><div class="tr"><div class="fl" style="width:${v / mx * 100}%"></div></div><div class="vl">${v}件 ${pct(v, tot)}</div></div>`).join('') : '<div class="sub sm">データなし</div>'; };
   // 架電者別（ログから）
-  const inLead = new Set(L.map(l => l['リードID']));
-  const byCaller = {};
-  D.logs.filter(g => g[2] === '架電' && inLead.has(g[1])).forEach(g => { const c = g[3] || '不明'; const o = byCaller[c] = byCaller[c] || { calls: 0, leads: new Set(), conn: 0, apo: 0 }; o.calls++; o.leads.add(g[1]); if (g[4] === 'アポ') o.apo++; });
-  L.filter(l => l['接続済'] === true || l['接続済'] === 'TRUE').forEach(l => { const c = l['担当者']; if (byCaller[c]) byCaller[c].conn++; });
-  const wonBy = {}; L.filter(l => l._won).forEach(l => { const c = l['アポ獲得者'] || '不明'; wonBy[c] = wonBy[c] || { won: 0, sales: 0 }; wonBy[c].won++; wonBy[c].sales += l._sales; });
+  // アポは「アポと記録した回数」ではなくお客様の数で数える（同じ人に2回記録しても1件。アポのあと断り等に変わって今アポでない人は数えない）。2人以上がアポを記録していたら最後に記録した人に付ける
+  // 川﨑・川崎のような字の違いは同じ人としてまとめ、記録の多いほうの書き方で出す
+  const byCaller = callerStats(L, D.logs);
+  const wonBy = {}; L.filter(l => l._won).forEach(l => { const c = staffKey(l['アポ獲得者']) || '不明'; wonBy[c] = wonBy[c] || { won: 0, sales: 0 }; wonBy[c].won++; wonBy[c].sales += l._sales; });
   // 何回目でアポ
   const callNo = tally(L.filter(l => l._apoCallNo).map(l => l._apoCallNo >= 6 ? '6回目以降' : l._apoCallNo + '回目')).sort((a, b) => a[0].localeCompare(b[0]));
   // 都道府県
@@ -1059,7 +1075,7 @@ function renderAna() {
     <div class="card"><h3>${WL()}した商材</h3>${bars(prods)}</div>
   </div>
   <div class="grid two" style="margin-top:12px">
-    <div class="card"><h3>架電者別</h3><table><thead><tr><th>架電者</th><th class="num">架電数</th><th class="num">対応リード</th><th class="num">アポ</th><th class="num">アポ率</th><th class="num">${WL()}</th><th class="num">売上</th></tr></thead><tbody>${Object.entries(byCaller).sort((a, b) => b[1].calls - a[1].calls).map(([c, o]) => `<tr><td>${esc(c)}</td><td class="num">${o.calls}</td><td class="num">${o.leads.size}</td><td class="num">${o.apo}</td><td class="num b">${pct(o.apo, o.leads.size)}</td><td class="num">${(wonBy[c] || {}).won || 0}</td><td class="num">${yen((wonBy[c] || {}).sales || 0)}</td></tr>`).join('') || '<tr><td colspan="7" class="empty">架電記録がありません</td></tr>'}</tbody></table><div class="note">${WL()}・売上はアポを取った人に計上</div></div>
+    <div class="card"><h3>架電者別</h3><table><thead><tr><th>架電者</th><th class="num">架電数</th><th class="num">対応リード</th><th class="num">アポ</th><th class="num">アポ率</th><th class="num">${WL()}</th><th class="num">売上</th></tr></thead><tbody>${Object.entries(byCaller).sort((a, b) => b[1].calls - a[1].calls).map(([c, o]) => `<tr><td>${esc(o.name)}</td><td class="num">${o.calls}</td><td class="num">${o.leads.size}</td><td class="num">${o.apo}</td><td class="num b">${pct(o.apo, o.leads.size)}</td><td class="num">${(wonBy[c] || {}).won || 0}</td><td class="num">${yen((wonBy[c] || {}).sales || 0)}</td></tr>`).join('') || '<tr><td colspan="7" class="empty">架電記録がありません</td></tr>'}</tbody></table><div class="note">${WL()}・売上はアポを取った人に計上。アポはお客様の数（同じ方への記録は1件、断りなどに変わった方は除く）</div></div>
     <div class="card"><h3>営業担当別（訪問・商談）</h3><table><thead><tr><th>営業担当</th><th class="num">アポ</th><th class="num">商談実施</th><th class="num">${WL()}</th><th class="num">${WL()}率</th><th class="num">売上</th></tr></thead><tbody>${Object.entries(L.filter(l => l._apo).reduce((o, l) => { const k = l['営業担当'] || '未設定'; const x = o[k] = o[k] || { apo: 0, deal: 0, won: 0, sales: 0 }; x.apo++; if (l._dealDone) x.deal++; if (l._won) { x.won++; x.sales += l._sales; } return o; }, {})).sort((a, b) => b[1].sales - a[1].sales || b[1].apo - a[1].apo).map(([k, x]) => `<tr><td>${esc(k)}</td><td class="num">${x.apo}</td><td class="num">${x.deal}</td><td class="num">${x.won}</td><td class="num b">${pct(x.won, x.deal)}</td><td class="num">${yen(x.sales)}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">データなし</td></tr>'}</tbody></table></div>
     <div class="card"><h3>都道府県別</h3><div class="tblwrap" style="max-height:320px"><table><thead><tr><th>都道府県</th><th class="num">リード</th><th class="num">有効リード</th><th class="num">アポ</th><th class="num">アポ率</th><th class="num">${WL()}</th><th class="num">売上</th></tr></thead><tbody>${Object.entries(prefs).sort((a, b) => b[1].all - a[1].all || b[1].n - a[1].n).map(([p, o]) => `<tr><td>${esc(p)}</td><td class="num">${o.all}</td><td class="num">${o.n}</td><td class="num">${o.apo}</td><td class="num b">${pct(o.apo, o.n)}</td><td class="num">${o.won}</td><td class="num">${yen(o.sales)}</td></tr>`).join('') || '<tr><td colspan="7" class="empty">データなし</td></tr>'}</tbody></table></div><div class="note">リード＝すべて（スプレッドシートの件数と同じ）。有効リード＝${esc((D.validRule && D.validRule.label) || '')}。アポ率は有効リードに対して。</div></div>
   </div>
